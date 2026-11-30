@@ -40,6 +40,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { crearDatos, crearRed, crearEntrenador, pca3, trazosDeformados, N, NC, NCONV, NPOOL, NIN, NH1, NH2, NOUT } from './fondo/red.js';
+import { crearAscii } from './fondo/ascii.js';
 
 const ETAPAS = [
   { id: 'inicio', nombre: 'Datos' },
@@ -66,6 +67,19 @@ const FORMULAS = [
 ];
 const HEXA = '0123456789ABCDEF';
 const LLUVIA = compacto ? { columnas: 64, tam: 1.1 } : { columnas: 110, tam: 0.95 };
+
+// Fondo en ASCII (ver fondo/ascii.js). Se puede ajustar sin tocar código desde
+// <script type="application/json" id="config-ascii"> en index.html; ?ascii=0 lo
+// apaga (para comparar) y ?ajustes abre el panel para probar valores en vivo.
+const URLP = new URLSearchParams(location.search);
+const CONFIG_ASCII = (() => {
+  let c = {};
+  try { c = JSON.parse(document.getElementById('config-ascii')?.textContent || '{}'); } catch (_) { c = {}; }
+  if (compacto && c.celular) Object.assign(c, c.celular);
+  delete c.celular;
+  if (URLP.get('ascii') === '0') c.activo = false;
+  return c;
+})();
 
 const FONDO = 0x0a0a0a;
 const CIAN = new THREE.Color(0x00ccff);
@@ -195,11 +209,12 @@ void main() {
   float depth = max(-mv.z, 0.5);
   float onda = exp(-pow((aT.z - uWaveZ) / 5.0, 2.0)) * uWaveOn * t;
   float lum = mix(0.25, 1.0, aFold);
-  gl_PointSize = uSize * uPixel * (0.6 + lum * 0.8 + onda * 1.2) * (300.0 / depth);
+  float tam = uSize * uPixel * (0.6 + lum * 0.8 + onda * 1.2) * (300.0 / depth);
+  gl_PointSize = max(tam, 1.0);
   vec3 c = mix(vec3(0.0, 0.4, 1.0), vec3(0.0, 0.8, 1.0), clamp(aFold * 0.8 + aSeed.y * 0.2, 0.0, 1.0));
   vColor = mix(c, uWaveColor, clamp(onda, 0.0, 1.0));
   vAlpha = (0.14 + lum * 0.5 + onda * 0.6) * mix(0.45, 1.0, t) * uOpacity * uGan
-         * exp(-pow(uFog * depth, 2.0)) * smoothstep(4.0, 16.0, depth);
+         * exp(-pow(uFog * depth, 2.0)) * smoothstep(4.0, 16.0, depth) * min(1.0, tam * tam);
 }`;
 const suaveFS = /* glsl */`
 varying vec3 vColor;
@@ -234,10 +249,11 @@ void main() {
   vec3 c = mix(base, vec3(0.0, 0.8, 1.0), clamp(act * 1.3, 0.0, 1.0));
   c = mix(c, vec3(0.9, 0.97, 1.0), clamp(act - 0.6, 0.0, 1.0) + frente * 0.5);
   c = mix(c, vec3(0.62, 0.5, 1.0), clamp(grad * 1.2 + frenteB * 0.4, 0.0, 1.0));
-  gl_PointSize = aTam * uPixel * (0.55 + act * 0.9 + grad * 0.9 + frente * 0.5 + frenteB * 0.5) * (300.0 / depth);
+  float tam = aTam * uPixel * (0.55 + act * 0.9 + grad * 0.9 + frente * 0.5 + frenteB * 0.5) * (300.0 / depth);
+  gl_PointSize = max(tam, 1.0);
   vColor = c;
   vAlpha = (0.24 + act * 0.6 + grad * 0.7 + frente * 0.3) * uOpacity * clamp(aTam * aTam * 1.4, 0.12, 1.0)
-         * exp(-pow(uFog * depth, 2.0)) * smoothstep(2.0, 7.0, depth);
+         * exp(-pow(uFog * depth, 2.0)) * smoothstep(2.0, 7.0, depth) * min(1.0, tam * tam);
 }`;
 
 // Conexiones: color por signo del peso, brillo por |peso|; el frente de la señal y el gradiente las iluminan
@@ -414,6 +430,18 @@ function iniciarEscena() {
   })();
   let composer = null;
   let nivel = compacto || !soporte.flotante ? 2 : 0;
+  // ---------- Fondo en ASCII (nivel por encima del 0): escena a baja resolución → caracteres ----------
+  let ascii = null;
+  if (CONFIG_ASCII.activo !== false) {
+    try {
+      ascii = crearAscii(renderer, CONFIG_ASCII);
+      ascii.redimensionar(window.innerWidth, window.innerHeight, pr);
+      if (!ascii.completo()) { ascii.dispose(); ascii = null; }
+    } catch (e) {
+      console.warn('AureaIA: no se pudo armar el fondo ASCII; se usa el render normal.', e);
+      ascii = null;
+    }
+  }
 
   function crearComposer(muestras) {
     const w = window.innerWidth, h = window.innerHeight;
@@ -458,7 +486,7 @@ function iniciarEscena() {
     nivel++;
     armarComposer();
   }
-  armarComposer();
+  if (!ascii) armarComposer();
 
   // ---------- Modelo real ----------
   const datos = crearDatos();
@@ -554,10 +582,12 @@ function iniciarEscena() {
     uPixel: { value: pr }, uOpacity: { value: 0 }, uFog: { value: Q.niebla }, uTam: { value: LLUVIA.tam }, uEscala: { value: 1 },
     uTime: { value: 0 }, uAtlas: { value: atlasGlifos.tex }, uGrilla: { value: atlasGlifos.grilla },
   };
-  scene.add(new THREE.Points(glluvia, new THREE.ShaderMaterial({
+  const puntosLluvia = new THREE.Points(glluvia, new THREE.ShaderMaterial({
     uniforms: uLluvia, vertexShader: lluviaVS, fragmentShader: lluviaFS,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  })));
+  }));
+  puntosLluvia.layers.set(1); // ya es texto: va encima del ASCII, nítida
+  scene.add(puntosLluvia);
   const binIdx = ['0', '1'].map(c => atlasGlifos.indice.get(c)), hexIdx = [...HEXA].map(c => atlasGlifos.indice.get(c));
   let parpadeoT = 0;
   function parpadear() { // los bits y los bytes cambian mientras caen
@@ -643,6 +673,7 @@ function iniciarEscena() {
   filtrosSprite.scale.set(2.2 * 4, 2.2, 1);
   filtrosSprite.position.set(7.2, 7.4, Z.conv);
   filtrosSprite.center.set(1, 0.5);
+  filtrosSprite.layers.set(1);
   scene.add(filtrosSprite);
   function dibujarFiltros() {
     const { g, tex } = filtros;
@@ -686,6 +717,7 @@ function iniciarEscena() {
     const l = crearLienzo(360, 300);
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1), new THREE.MeshBasicMaterial({ map: l.tex, transparent: true, opacity: 0, depthWrite: false, depthTest: false, fog: false }));
     m.renderOrder = 10;
+    m.layers.set(1);
     camera.add(m);
     return { ...l, m, t: 0 };
   })();
@@ -824,12 +856,50 @@ function iniciarEscena() {
 
   // resolución adaptativa: arranca a 2× (o la densidad de la pantalla) y baja de a 0,25 si no llega a ~45 fps
   const calidad = { muestras: 0, suma: 0, calentar: 90, cambios: 0 };
+  // tamaño de los puntos: en ASCII la escena se dibuja a baja resolución, así que
+  // los puntos se escalan a esa grilla; la lluvia (capa de encima) va a resolución completa
+  function actualizarEscalas() {
+    const e = ascii ? ascii.geo.escalaPuntos : pr;
+    uCerebro.uPixel.value = uRed.uPixel.value = e;
+    uLluvia.uPixel.value = pr;
+    latMat.size = 0.55 * (ascii ? ascii.geo.altoRT / (window.innerHeight * pr) : 1);
+  }
   function aplicarPR(p) {
     pr = p;
     renderer.setPixelRatio(p);
     if (composer) { composer.setPixelRatio(p); composer.setSize(window.innerWidth, window.innerHeight); }
-    uCerebro.uPixel.value = uRed.uPixel.value = uLluvia.uPixel.value = p;
+    if (ascii) ascii.redimensionar(window.innerWidth, window.innerHeight, p);
+    actualizarEscalas();
     window.AureaImmersive && (window.AureaImmersive.resolucion = p);
+  }
+  // sin ASCII todo se dibuja en una sola pasada
+  function apagarAscii() {
+    if (!ascii) return;
+    ascii.dispose();
+    ascii = null;
+    camera.layers.enableAll();
+    armarComposer();
+    actualizarEscalas();
+    if (window.AureaImmersive) window.AureaImmersive.ascii = null;
+  }
+  if (!ascii) camera.layers.enableAll();
+  actualizarEscalas();
+
+  function dibujar(t) {
+    if (!ascii) {
+      if (composer) composer.render(); else renderer.render(scene, camera);
+      return;
+    }
+    camera.layers.set(0);
+    ascii.render(scene, camera, t);
+    // capa de encima, nítida: lluvia de fórmulas, panel y filtros
+    camera.layers.set(1);
+    const fondo = scene.background;
+    scene.background = null;
+    renderer.autoClear = false;
+    renderer.render(scene, camera);
+    renderer.autoClear = true;
+    scene.background = fondo;
   }
   function medirCalidad(ms) {
     if (calidad.calentar > 0) { calidad.calentar--; return; }   // compilación de shaders y carga
@@ -848,6 +918,7 @@ function iniciarEscena() {
     camera.aspect = w / h;
     ajustarFov();
     if (composer) composer.setSize(w, h);
+    if (ascii) { ascii.redimensionar(w, h, pr); actualizarEscalas(); }
     medir();
   }, { passive: true });
 
@@ -887,6 +958,7 @@ function iniciarEscena() {
     vigia.buenas = 0;
     if (++vigia.negras < 2) return;
     vigia.negras = 0; vigia.cuadro = 0;
+    if (ascii) { apagarAscii(); return; }   // primero se prueba sin ASCII
     nivel++;
     if (nivel >= 3) desactivar('la imagen salía negra');
     else { armarComposer(); if (window.AureaImmersive) window.AureaImmersive.nivel = nivel; }
@@ -895,7 +967,7 @@ function iniciarEscena() {
     if (!activo) return;
     activo = false;
     console.warn(`AureaIA: fondo 3D desactivado (${motivo}); se usan las partículas 2D.`);
-    try { soltarComposer(); renderer.dispose(); } catch (_) { /* nada */ }
+    try { if (ascii) ascii.dispose(); soltarComposer(); renderer.dispose(); } catch (_) { /* nada */ }
     canvas.remove();
     velo.remove();
     document.querySelector('.fondo-leyenda')?.remove();
@@ -1059,11 +1131,18 @@ function iniciarEscena() {
     if (angosto) pos.addScaledVector(pos.clone().sub(mira).normalize(), corre * 0.8);
     else mira.addScaledVector(derecha, -corre);
     pos.x -= mouseS.x * 0.8; pos.y += mouseS.y * 0.5;
+    // mientras la pista de casos avanza en horizontal, la cámara acompaña de costado
+    const rec = window.AureaRecorrido;
+    if (rec && rec.modo === 'h3d') {
+      const lateral = (rec.horizontal - 0.5) * 2 * 12 * smooth(1.85, 2.1, s) * (1 - smooth(2.9, 3.1, s));
+      pos.addScaledVector(derecha, lateral);
+      mira.addScaledVector(derecha, lateral * 0.7);
+    }
     pos.z += (1 - ease) * 60;
     camera.position.copy(pos);
     camera.lookAt(mira.x - mouseS.x * 0.6, mira.y + mouseS.y * 0.4, mira.z);
 
-    if (composer) composer.render(); else renderer.render(scene, camera);
+    dibujar(tiempo);
     if (!vigia.listo) vigilar();
     if (!reduceMotion) medirCalidad(ms);
 
@@ -1080,7 +1159,15 @@ function iniciarEscena() {
   }
 
   // estado visible desde la consola: AureaImmersive.nivel (0 bloom+MSAA, 1 bloom, 2 sin bloom) y la resolución
-  window.AureaImmersive = { activo: true, resolucion: pr, nivel };
+  // control del ASCII para el panel de ajustes y la consola
+  const controlAscii = {
+    get params() { return ascii ? { ...ascii.params } : null; },
+    get rampa() { return ascii ? ascii.rampa : ''; },
+    get grilla() { return ascii ? `${ascii.geo.cols}×${ascii.geo.filas} caracteres` : ''; },
+    ajustar(nuevos) { if (!ascii) return; ascii.ajustar(nuevos); actualizarEscalas(); },
+  };
+  window.AureaImmersive = { activo: true, resolucion: pr, nivel, ascii: ascii ? controlAscii : null };
+  if (ascii && URLP.has('ajustes')) crearPanelAscii(controlAscii);
   requestAnimationFrame(frame);
   return true;
 }
@@ -1116,6 +1203,79 @@ function crearLeyenda() {
       el.classList.toggle('visible', now < visibleHasta);
     },
   };
+}
+
+// ---------- Panel de ajustes del ASCII (abrir la página con ?ajustes) ----------
+// Para probar valores en vivo y copiarlos a <script id="config-ascii"> en index.html.
+const AJUSTES = [
+  ['celda', 'Tamaño del carácter (px)', 4, 16, 0.5],
+  ['proporcion', 'Ancho / alto del carácter', 0.4, 0.9, 0.01],
+  ['submuestreo', 'Submuestreo (píxeles por carácter)', 1, 4, 1],
+  ['niveles', 'Caracteres en la rampa', 4, 40, 1],
+  ['brillo', 'Brillo', 0.3, 4, 0.05],
+  ['contraste', 'Contraste', 0.5, 3, 0.05],
+  ['gamma', 'Gamma', 0.3, 2, 0.05],
+  ['umbral', 'Umbral (celda vacía)', 0, 0.3, 0.005],
+  ['picos', 'Rescatar puntos finos', 0, 1, 0.05],
+  ['bordes', 'Bordes | / - \\', 0, 3, 0.05],
+  ['color', 'Color real ↔ tinte', 0, 1, 0.05],
+  ['saturacion', 'Saturación', 0, 2, 0.05],
+  ['intensidad', 'Intensidad del carácter', 0.3, 3, 0.05],
+  ['relleno', 'Relleno (imagen debajo)', 0, 1, 0.01],
+  ['glow', 'Halo', 0, 2, 0.05],
+  ['difusion', 'Amplitud del halo', 0, 6, 0.25],
+  ['variacion', 'Variación en el tiempo', 0, 1, 0.05],
+];
+function crearPanelAscii(control) {
+  const iniciales = control.params;
+  const el = document.createElement('aside');
+  el.className = 'ascii-ajustes';
+  el.setAttribute('data-lenis-prevent', '');
+  el.innerHTML = `<header><b>Fondo ASCII</b><span class="aa-grilla"></span><button type="button" class="aa-cerrar" aria-label="Cerrar">×</button></header>
+    <div class="aa-campos"></div>
+    <label class="aa-fila aa-texto"><span>Caracteres candidatos</span><textarea rows="3" spellcheck="false"></textarea></label>
+    <label class="aa-fila"><span>Tinte</span><input type="color" class="aa-tinte"></label>
+    <label class="aa-fila"><span>Peso de la fuente</span><select class="aa-peso"><option>400</option><option>500</option><option>600</option><option>700</option></select></label>
+    <p class="aa-rampa"></p>
+    <footer><button type="button" class="aa-copiar">Copiar configuración</button><button type="button" class="aa-reset">Restablecer</button></footer>`;
+  document.body.append(el);
+  const campos = el.querySelector('.aa-campos');
+  const refrescar = () => {
+    el.querySelector('.aa-rampa').textContent = 'Rampa: ' + JSON.stringify(control.rampa);
+    el.querySelector('.aa-grilla').textContent = control.grilla;
+  };
+  const poner = (k, v) => { control.ajustar({ [k]: v }); refrescar(); };
+  const sliders = AJUSTES.map(([k, nombre, min, max, paso]) => {
+    const fila = document.createElement('label');
+    fila.className = 'aa-fila';
+    fila.innerHTML = `<span>${nombre}</span><input type="range" min="${min}" max="${max}" step="${paso}"><output></output>`;
+    const r = fila.querySelector('input'), o = fila.querySelector('output');
+    const mostrar = () => { o.textContent = (+r.value).toFixed(paso < 0.05 ? 3 : paso < 1 ? 2 : 0); };
+    r.value = control.params[k]; mostrar();
+    r.addEventListener('input', () => { mostrar(); poner(k, +r.value); });
+    campos.append(fila);
+    return [k, r, mostrar];
+  });
+  const txt = el.querySelector('textarea'), tinte = el.querySelector('.aa-tinte'), peso = el.querySelector('.aa-peso');
+  txt.value = control.params.caracteres; tinte.value = control.params.tinte; peso.value = String(control.params.peso);
+  txt.addEventListener('change', () => poner('caracteres', txt.value));
+  tinte.addEventListener('input', () => poner('tinte', tinte.value));
+  peso.addEventListener('change', () => poner('peso', +peso.value));
+  el.querySelector('.aa-copiar').addEventListener('click', async () => {
+    const json = JSON.stringify(control.params, null, 2);
+    try { await navigator.clipboard.writeText(json); el.querySelector('.aa-copiar').textContent = 'Copiado ✓'; }
+    catch (_) { window.prompt('Copiá esta configuración:', json); }
+    setTimeout(() => { el.querySelector('.aa-copiar').textContent = 'Copiar configuración'; }, 1800);
+  });
+  el.querySelector('.aa-reset').addEventListener('click', () => {
+    control.ajustar(iniciales);
+    sliders.forEach(([k, r, mostrar]) => { r.value = iniciales[k]; mostrar(); });
+    txt.value = iniciales.caracteres; tinte.value = iniciales.tinte; peso.value = String(iniciales.peso);
+    refrescar();
+  });
+  el.querySelector('.aa-cerrar').addEventListener('click', () => el.remove());
+  refrescar();
+  setTimeout(refrescar, 1500); // la rampa se vuelve a medir cuando llega la fuente
 }
 
 // ---------- Cursor y botones magnéticos ----------

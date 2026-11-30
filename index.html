@@ -9,13 +9,40 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
       }
+    }
+  </script>
+  <!-- Fondo en ASCII: parámetros (todos opcionales; los que falten usan los valores de fondo/ascii.js).
+       "celular" pisa valores solo en pantallas chicas o táctiles. Para probar en vivo: abrir la página con ?ajustes;
+       para comparar con el fondo sin ASCII: ?ascii=0. "activo": false lo apaga. -->
+  <script type="application/json" id="config-ascii">
+    {
+      "activo": true,
+      "celda": 8,
+      "proporcion": 0.6,
+      "submuestreo": 2,
+      "niveles": 20,
+      "brillo": 1.45,
+      "contraste": 1.15,
+      "gamma": 0.75,
+      "umbral": 0.03,
+      "picos": 0.55,
+      "bordes": 0.9,
+      "color": 1.0,
+      "tinte": "#00ccff",
+      "saturacion": 1.15,
+      "intensidad": 1.2,
+      "relleno": 0.2,
+      "glow": 0.55,
+      "difusion": 2.5,
+      "variacion": 0.0,
+      "celular": { "celda": 7 }
     }
   </script>
 </head>
@@ -594,7 +621,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/particles.js@2.0.0/particles.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.20/dist/lenis.min.js"></script>
   <script type="module" src="immersive.js"></script>
+  <script src="recorrido.js"></script>
   <script src="script.js"></script>
 
 </body>

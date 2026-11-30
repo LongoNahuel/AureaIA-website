@@ -96,7 +96,8 @@ function typeHeroCode() {
       const link = codeText.querySelector('.code-link');
       if (link) {
         link.addEventListener('click', () => {
-          document.getElementById('contacto')?.scrollIntoView({ behavior: 'smooth' });
+          if (window.AureaIrA) window.AureaIrA('#contacto');
+          else document.getElementById('contacto')?.scrollIntoView({ behavior: 'smooth' });
         });
       }
       return;
@@ -167,7 +168,9 @@ document.querySelectorAll('a[href^="#"]').forEach(anchor => {
   anchor.addEventListener('click', (e) => {
     e.preventDefault();
     const target = document.querySelector(anchor.getAttribute('href'));
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!target) return;
+    if (window.AureaIrA) window.AureaIrA(target);   // scroll suave del recorrido 3D
+    else target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 });
 

@@ -96,7 +96,8 @@ function typeHeroCode() {
       const link = codeText.querySelector('.code-link');
       if (link) {
         link.addEventListener('click', () => {
-          document.getElementById('contacto')?.scrollIntoView({ behavior: 'smooth' });
+          if (window.AureaIrA) window.AureaIrA('#contacto');
+          else document.getElementById('contacto')?.scrollIntoView({ behavior: 'smooth' });
         });
       }
       return;
@@ -167,12 +168,19 @@ document.querySelectorAll('a[href^="#"]').forEach(anchor => {
   anchor.addEventListener('click', (e) => {
     e.preventDefault();
     const target = document.querySelector(anchor.getAttribute('href'));
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!target) return;
+    if (window.AureaIrA) window.AureaIrA(target);   // scroll suave del recorrido 3D
+    else target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 });
 
 // Reveal on scroll — Motion One (ESM dynamic import)
 (async function initReveal() {
+  // con el recorrido 3D cada elemento ya entra desde el fondo con el scroll (recorrido.js)
+  if (document.documentElement.classList.contains('recorrido-3d')) {
+    document.querySelectorAll('.reveal').forEach(el => el.classList.add('visible'));
+    return;
+  }
   let animate, inView;
 
   try {

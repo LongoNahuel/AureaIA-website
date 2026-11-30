@@ -176,6 +176,11 @@ document.querySelectorAll('a[href^="#"]').forEach(anchor => {
 
 // Reveal on scroll — Motion One (ESM dynamic import)
 (async function initReveal() {
+  // con el recorrido 3D cada elemento ya entra desde el fondo con el scroll (recorrido.js)
+  if (document.documentElement.classList.contains('recorrido-3d')) {
+    document.querySelectorAll('.reveal').forEach(el => el.classList.add('visible'));
+    return;
+  }
   let animate, inView;
 
   try {

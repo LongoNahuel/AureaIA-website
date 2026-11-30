@@ -5,8 +5,9 @@
      mueve una pista horizontal; cada tarjeta gira y se aleja según su lugar,
      como un carrusel en 3D. En celulares y tablets la pista se desliza con el
      dedo (scroll horizontal nativo con imán).
-   - Las demás secciones entran y salen con profundidad y un leve corrimiento
-     lateral, alternando el lado.
+   - Cada elemento (títulos, servicios, bloques, pasos, formulario, pie) se
+     mueve por su cuenta en X, Y y Z: llega desde el fondo, queda plano para
+     leerse y pasa al lado de la cámara hacia su costado.
    - Respeta "reducir movimiento": sin inercia ni giros.
    Usa las propiedades translate / rotate / scale (no transform), así no choca
    con las animaciones de aparición de script.js.
@@ -83,6 +84,7 @@
     if (modo === 'h3d') {
       cont.prepend(cabecera);
       cont.append(grid);
+      vista.style.transform = vista.style.opacity = '';
       intro.remove(); pin.remove();
       sec.classList.remove('h3d');
       sec.style.height = '';
@@ -153,38 +155,81 @@
     irA(top + p * (sec.offsetHeight - window.innerHeight));
   });
 
-  // ---------- Secciones: entran y salen con profundidad ----------
-  // dir: 1 llega desde la derecha, -1 desde la izquierda
-  const MOVILES = [
-    { sel: '.hero > .container', dir: -1, entra: false, sale: true },
-    { sel: '#servicios > .container', dir: 1, entra: true, sale: true },
-    { sel: '#a-medida > .container', dir: -1, entra: true, sale: true },
-    { sel: '#contacto .contact-wrapper', dir: 1, entra: true, sale: false },
-  ].map(m => ({ ...m, el: document.querySelector(m.sel), quieto: true })).filter(m => m.el);
-  const AMPLITUD = window.innerWidth < 768 ? 0.5 : 1;
+  // ---------- Cada elemento navega en X, Y y Z según el scroll ----------
+  // Llega desde el fondo y desde su costado, queda plano mientras se lee, y al
+  // seguir bajando pasa al lado de la cámara hacia afuera (izquierda o derecha
+  // según de qué lado de la pantalla está). Todo depende de la posición del
+  // scroll, no del tiempo: si te quedás quieto, la escena se queda quieta.
+  const SELECTORES = [
+    '.hero-text h1', '.hero-text .hero-sub', '.hero-text .hero-actions', '.hero-stats .stat', '.hero-foot .code-window',
+    '#servicios .section-header > *', '#servicios .service-card',
+    '#historias .section-header > *', '.portfolio-cta',
+    '#a-medida .section-header > *', '#a-medida .cfg-block', '#a-medida .custom-steps li', '#a-medida .custom-params',
+    '#contacto .contact-info > *', '#contacto .contact-form',
+    '.footer-brand', '.footer-col', '.footer-bottom',
+  ];
+  const AMPLITUD = window.innerWidth < 768 ? 0.55 : 1;
+  const PERSPECTIVA = window.innerWidth < 768 ? 800 : 1100;
+  let elems = [];
+  let maxScroll = 0;
 
-  function moverSecciones() {
-    const vh = window.innerHeight;
-    for (const m of MOVILES) {
-      const r = m.el.getBoundingClientRect();
-      const e = m.entra ? suave(clamp((r.top - vh * 0.3) / (vh * 0.7), 0, 1)) : 0;
-      const s = m.sale ? suave(clamp((vh * 0.3 - r.bottom) / (vh * 0.7), 0, 1)) : 0;
-      if (e === 0 && s === 0) {
-        if (!m.quieto) { m.el.style.translate = m.el.style.rotate = m.el.style.opacity = ''; m.quieto = true; }
-        continue;
+  function medirElementos() {
+    if (reduce) return;
+    elems.forEach(o => { o.el.style.transform = ''; o.el.style.opacity = ''; });
+    const sy = window.scrollY, vw = window.innerWidth;
+    maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+    const lista = [...new Set(SELECTORES.flatMap(sel => [...document.querySelectorAll(sel)]))]
+      // lo que está en la pista horizontal o en el panel fijo de "A medida" ya tiene su propio movimiento
+      .filter(el => !el.closest('.h3d-pin, .h-deslizar .portfolio-grid, .custom-spec') && el.getClientRects().length);
+    elems = lista.map((el, i) => {
+      el.classList.add('r3d');
+      const r = el.getBoundingClientRect();
+      const dx = (r.left + r.width / 2 - vw / 2) / vw;          // -0,5 izquierda … 0,5 derecha
+      return {
+        el, top: r.top + sy, alto: r.height, dx,
+        dir: Math.abs(dx) > 0.06 ? Math.sign(dx) : (i % 2 ? 1 : -1),
+        entra: !el.closest('.hero'),                              // lo del inicio ya está a la vista al cargar
+        ultimo: '',
+      };
+    });
+  }
+
+  function moverElementos() {
+    const sy = window.scrollY, vh = window.innerHeight, k = AMPLITUD;
+    for (const o of elems) {
+      const top = o.top - sy, bottom = top + o.alto;
+      if (bottom < -vh || top > vh * 2) continue;                 // lejos: no se toca
+      // al final de la página lo último tiene que poder quedar plano
+      const umbral = Math.max(vh * 0.66, o.top - maxScroll + 2);
+      const e = o.entra ? suave(clamp((top - umbral) / (vh * 0.42), 0, 1)) : 0;
+      const sa = suave(clamp((vh * 0.2 - bottom) / (vh * 0.42), 0, 1));
+      let t = '', op = '';
+      if (e > 0.001 || sa > 0.001) {
+        const lat = (0.7 + Math.abs(o.dx) * 1.4) * k;
+        const x = o.dir * (e * 130 + sa * 280) * lat;
+        const y = (e * 80 - sa * 60) * k;
+        const z = (-e * 680 + sa * 340) * k;
+        const ry = o.dir * (-e * 26 + sa * 32) * k;               // al llegar mira al centro, al irse gira hacia afuera
+        const rx = (e * 16 - sa * 12) * k;
+        t = `perspective(${PERSPECTIVA}px) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg)`;
+        op = Math.max(0, 1 - e * 0.85 - sa * 0.95).toFixed(3);
       }
-      m.quieto = false;
-      const k = AMPLITUD;
-      const x = m.dir * (e * 150 - s * 120) * k;
-      const y = (e * 50 - s * 40) * k;
-      const z = -(e * 280 + s * 240) * k;
-      const rx = (e * 8 - s * 6) * k;                 // se inclina hacia atrás al entrar, hacia adelante al salir
-      const ry = m.dir * (-e * 14 + s * 10) * k;      // y gira hacia el lado del que viene
-      const ang = Math.hypot(rx, ry);
-      m.el.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px ${z.toFixed(1)}px`;
-      m.el.style.rotate = ang > 0.01 ? `${(rx / ang).toFixed(3)} ${(ry / ang).toFixed(3)} 0 ${ang.toFixed(2)}deg` : '';
-      m.el.style.opacity = (1 - e * 0.6 - s * 0.65).toFixed(3);
+      const clave = t + op;
+      if (clave === o.ultimo) continue;
+      o.ultimo = clave;
+      o.el.style.transform = t;
+      o.el.style.opacity = op;
     }
+  }
+
+  // la pista de casos también se "mete": llega desde el fondo y al terminar pasa de largo
+  function sumergirPista() {
+    const vh = window.innerHeight, r = sec.getBoundingClientRect();
+    const e = suave(clamp(r.top / vh, 0, 1));
+    const sa = suave(clamp((vh - r.bottom) / vh, 0, 1));
+    if (e < 0.001 && sa < 0.001) { if (vista.style.transform) { vista.style.transform = ''; vista.style.opacity = ''; } return; }
+    vista.style.transform = `perspective(1300px) translate3d(${(-e * 160 + sa * 220).toFixed(1)}px, ${(e * 60 - sa * 40).toFixed(1)}px, ${(-e * 720 + sa * 320).toFixed(1)}px) rotateY(${(e * 16 - sa * 20).toFixed(2)}deg) rotateX(${(e * 8 - sa * 6).toFixed(2)}deg)`;
+    vista.style.opacity = Math.max(0, 1 - e * 0.7 - sa * 0.9).toFixed(3);
   }
 
   // ---------- Arranque ----------
@@ -193,17 +238,30 @@
     if (m !== modo) { desarmar(); armar(m); }
     else medir();
     ultimo = '';
+    medirElementos();
   }
   if (!reduce) document.documentElement.classList.add('recorrido-3d');
   aplicarModo();
-  window.addEventListener('load', () => { medir(); ultimo = ''; });
+  const remedir = () => { medir(); ultimo = ''; medirElementos(); };
+  window.addEventListener('load', remedir);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(remedir);
+  // si cambia el alto de la página (demos que crecen, imágenes que cargan) se vuelve a medir
+  if ('ResizeObserver' in window) {
+    let altoPrevio = 0, tr = 0;
+    new ResizeObserver(() => {
+      const alto = document.documentElement.scrollHeight;
+      if (Math.abs(alto - altoPrevio) < 2) return;
+      altoPrevio = alto;
+      clearTimeout(tr); tr = setTimeout(remedir, 120);
+    }).observe(document.body);
+  }
   let t = 0;
   window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(aplicarModo, 150); }, { passive: true });
 
   function cuadro(ahora) {
     if (lenis) lenis.raf(ahora);
-    if (modo === 'h3d') moverPista(lenis ? lenis.velocity : 0);
-    if (!reduce) moverSecciones();
+    if (modo === 'h3d') { moverPista(lenis ? lenis.velocity : 0); sumergirPista(); }
+    if (!reduce) moverElementos();
     requestAnimationFrame(cuadro);
   }
   requestAnimationFrame(cuadro);

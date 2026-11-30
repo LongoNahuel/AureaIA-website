@@ -2256,3 +2256,54 @@ html.lenis, html.lenis body { height: auto; }
 @media (prefers-reduced-motion: reduce) {
   .h3d-pista span, .h-deslizar-pista span { animation: none; }
 }
+
+/* --- Cada elemento navega en 3D (recorrido.js marca con .r3d lo que mueve) --- */
+.recorrido-3d .r3d {
+  transition-property: background-color, border-color, color, box-shadow !important; /* el transform lo maneja el scroll */
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+/* lo que sale hacia los costados no debe generar scroll horizontal */
+.recorrido-3d section,
+.recorrido-3d .footer { overflow-x: clip; }
+
+/* los paneles que agrupaban filas se separan: cada fila es una pieza que vuela sola */
+.recorrido-3d .services-grid {
+  gap: 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.recorrido-3d .service-card,
+.recorrido-3d .service-card:first-child {
+  background: rgba(12, 14, 18, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+}
+.recorrido-3d .service-card:hover { background: rgba(14, 22, 36, 0.9); }
+.recorrido-3d .custom-config {
+  padding: 0;
+  gap: 12px;
+  background: transparent;
+  border: 0;
+}
+.recorrido-3d .cfg-block {
+  padding: 1.25rem 1.4rem;
+  background: rgba(12, 14, 18, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+}
+.recorrido-3d .custom-steps {
+  gap: 12px;
+  background: transparent;
+  border: 0;
+  overflow: visible;
+}
+.recorrido-3d .custom-steps li {
+  background: rgba(12, 14, 18, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+}
